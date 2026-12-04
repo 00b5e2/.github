@@ -8,17 +8,34 @@
     "helpers:pinGitHubActionDigests",
     ":dependencyDashboard"
   ],
-  "labels": ["type: chore", "size: S"],
-  "assignees": ["aaangelmartin"],
+  "labels": [
+    "type: chore",
+    "size: S"
+  ],
+  "assignees": [
+    "aaangelmartin"
+  ],
   "packageRules": [
     {
+      "description": "Our own shared workflows are called at @main so a merge in .github reaches every repo; do not pin them.",
+      "matchDepNames": [
+        "00b5e2/.github"
+      ],
+      "enabled": false
+    },
+    {
       "description": "Our own packages (brand, emails, api clients) in one pull request per release.",
-      "matchPackageNames": ["@00b5e2/**", "github.com/00b5e2/**"],
+      "matchPackageNames": [
+        "@00b5e2/**",
+        "github.com/00b5e2/**"
+      ],
       "groupName": "00b5e2 packages"
     },
     {
       "description": "GitHub Actions in one pull request.",
-      "matchManagers": ["github-actions"],
+      "matchManagers": [
+        "github-actions"
+      ],
       "groupName": "github actions"
     }
   ]
