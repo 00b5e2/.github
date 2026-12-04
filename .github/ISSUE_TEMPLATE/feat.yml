@@ -1,0 +1,35 @@
+name: Feature
+description: Something new.
+type: Feature
+labels: ["type: feat"]
+assignees: ["aaangelmartin"]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Why
+      description: What it unblocks, or what goes wrong without it.
+    validations:
+      required: true
+  - type: textarea
+    id: done
+    attributes:
+      label: Definition of done
+      description: One checkbox per thing that must be true to close it.
+      value: |
+        - [ ] 
+    validations:
+      required: true
+  - type: dropdown
+    id: size
+    attributes:
+      label: Size
+      options: ["S, under an hour", "M, a few hours", "L, a day or more"]
+    validations:
+      required: true
