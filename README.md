@@ -1,7 +1,4 @@
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="assets/banner-dark.png">
-  <img src="assets/banner-light.png" alt=".github, templates and shared workflows" width="100%">
-</picture>
+<img src="assets/banner.png" alt=".github, templates and shared workflows" width="100%">
 
 ## What it is
 
