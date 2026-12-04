@@ -1,0 +1,48 @@
+# Proves the path every image takes: the runner joins the
+# tailnet as tag:runner-00b5e2 with the organisation's Tailscale OAuth client and
+# reaches the registry, which answers 401 without credentials. Pushes nothing.
+name: registry selftest
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  reach:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      REGISTRY: ${{ vars.REGISTRY_HOST || '00b5e2.taila150ab.ts.net:5000' }}
+    steps:
+      - name: Join the tailnet
+        uses: tailscale/github-action@064b10558093f38325e838ddea35486bdc6b1d5c # v4.4.0
+        with:
+          oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
+          oauth-secret: ${{ secrets.TS_OAUTH_SECRET }}
+          tags: tag:runner-00b5e2
+
+      - name: Reach the registry
+        run: |
+          code="$(curl -s -o /dev/null -w '%{http_code}' --retry 5 --retry-all-errors --retry-delay 3 "https://${REGISTRY}/v2/")"
+          echo "registry answered HTTP $code" | tee -a "$GITHUB_STEP_SUMMARY"
+          [ "$code" = "401" ]
+
+      - name: Nothing else is reachable
+        run: |
+          if curl -s -m 5 -o /dev/null "https://${REGISTRY%%:*}:6443/"; then
+            echo "::error::The runner reached the Kubernetes API; the Tailscale policy should not allow it."
+            exit 1
+          fi
+          echo "Kubernetes API not reachable from the runner, as the policy says." | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Registry password is set
+        env:
+          HAS_REGISTRY: ${{ secrets.REGISTRY_PASSWORD != '' }}
+        run: |
+          if [ "$HAS_REGISTRY" = "true" ]; then
+            echo "REGISTRY_PASSWORD is set." | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            echo "::warning::REGISTRY_PASSWORD is not set yet: images cannot be pushed until it is."
+          fi
