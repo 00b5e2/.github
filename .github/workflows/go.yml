@@ -1,0 +1,68 @@
+# Reusable: format, vet, test and build a Go module.
+# Call it from a repo as:
+#   jobs:
+#     ci:
+#       uses: 00b5e2/.github/.github/workflows/go.yml@main
+# The check is reported as "ci / build". A repo without go.mod yet passes with a note.
+name: go
+
+on:
+  workflow_call:
+    inputs:
+      working-directory:
+        description: Folder that holds go.mod
+        type: string
+        default: .
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: ${{ inputs.working-directory }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - id: detect
+        name: Look for go.mod
+        run: |
+          if [ -f go.mod ]; then
+            echo "found=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "found=false" >> "$GITHUB_OUTPUT"
+            echo "No go.mod yet, nothing to build." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - if: steps.detect.outputs.found == 'true'
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: ${{ inputs.working-directory }}/go.mod
+          cache-dependency-path: ${{ inputs.working-directory }}/go.sum
+
+      - if: steps.detect.outputs.found == 'true'
+        name: Format
+        run: |
+          unformatted="$(gofmt -l .)"
+          if [ -n "$unformatted" ]; then
+            echo "Run gofmt on:"
+            echo "$unformatted"
+            exit 1
+          fi
+
+      - if: steps.detect.outputs.found == 'true'
+        name: Vet
+        run: go vet ./...
+
+      - if: steps.detect.outputs.found == 'true'
+        name: Test
+        run: go test -race -count=1 ./...
+
+      - if: steps.detect.outputs.found == 'true'
+        name: Build
+        run: go build ./...

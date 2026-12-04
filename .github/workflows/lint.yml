@@ -1,0 +1,50 @@
+# Reusable: checks for repos that hold workflows, YAML and Markdown but no app code
+# (.github, .github-private, infra). Reported as "ci / build".
+#   - actionlint on every workflow
+#   - no middle dot and no long dashes in any tracked text file (a 00b5e2 writing rule)
+name: lint
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Lint workflows
+        run: |
+          if [ -d .github/workflows ]; then
+            docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:1.7.12 -color
+          else
+            echo "No workflows to lint."
+          fi
+
+      - name: Writing rules
+        shell: python3 {0}
+        run: |
+          import subprocess, sys
+          banned = {chr(0x00B7): "middle dot", chr(0x2014): "em dash", chr(0x2013): "en dash"}
+          files = subprocess.check_output(["git", "ls-files", "-z"]).decode().split(chr(0))
+          bad = 0
+          for f in filter(None, files):
+              if "lock" in f:
+                  continue
+              try:
+                  text = open(f, encoding="utf-8").read()
+              except (UnicodeDecodeError, IsADirectoryError, FileNotFoundError):
+                  continue
+              for n, line in enumerate(text.splitlines(), 1):
+                  for ch, name in banned.items():
+                      if ch in line:
+                          print(f"::error file={f},line={n}::{name} found. Use a comma, a colon or a full stop.")
+                          bad += 1
+          print(f"{bad} problem(s)")
+          sys.exit(1 if bad else 0)

@@ -1,0 +1,25 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "description": "Shared Renovate preset for every 00b5e2 repo. Repos extend it with local>00b5e2/.github:renovate-config.",
+  "extends": [
+    "config:recommended",
+    ":semanticCommits",
+    ":semanticCommitTypeAll(chore)",
+    "helpers:pinGitHubActionDigests",
+    ":dependencyDashboard"
+  ],
+  "labels": ["type: chore", "size: S"],
+  "assignees": ["aaangelmartin"],
+  "packageRules": [
+    {
+      "description": "Our own packages (brand, emails, api clients) in one pull request per release.",
+      "matchPackageNames": ["@00b5e2/**", "github.com/00b5e2/**"],
+      "groupName": "00b5e2 packages"
+    },
+    {
+      "description": "GitHub Actions in one pull request.",
+      "matchManagers": ["github-actions"],
+      "groupName": "github actions"
+    }
+  ]
+}
