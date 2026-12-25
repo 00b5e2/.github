@@ -5,6 +5,10 @@
 #       uses: 00b5e2/.github/.github/workflows/node.yml@main
 # The check is reported as "ci / build". Scripts that do not exist are skipped.
 # A repo without package.json yet passes with a note.
+# The checks are scripts/ci.sh, the same a laptop runs with scripts/ci-local.sh. On a
+# push to main it does nothing: the pull request proved it, and minutes are few.
+# With `browser: true` the Playwright tests run in this same job, only when the pull
+# request changes something a browser shows; a job of their own installs all of it twice.
 name: node
 
 on:
@@ -18,6 +22,10 @@ on:
         description: Node.js version
         type: string
         default: "24"
+      browser:
+        description: Run the Playwright tests when screens change
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -38,11 +46,15 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 2
 
       - id: detect
         name: Look for package.json
         run: |
-          if [ -f package.json ]; then
+          if [ "$GITHUB_EVENT_NAME" = push ]; then
+            echo "found=false" >> "$GITHUB_OUTPUT"
+            echo "Checked in the pull request." >> "$GITHUB_STEP_SUMMARY"
+          elif [ -f package.json ]; then
             echo "found=true" >> "$GITHUB_OUTPUT"
           else
             echo "found=false" >> "$GITHUB_OUTPUT"
@@ -64,26 +76,43 @@ jobs:
           scope: "@00b5e2"
 
       - if: steps.detect.outputs.found == 'true'
-        name: Install
+        name: Shared scripts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: 00b5e2/.github
+          ref: ${{ github.repository == '00b5e2/.github' && github.sha || 'main' }}
+          path: .ci
+          persist-credentials: false
+      - if: steps.detect.outputs.found == 'true'
+        run: mv "$GITHUB_WORKSPACE/.ci" "$RUNNER_TEMP/ci"
+        working-directory: ${{ runner.temp }}
+
+      - id: screens
+        if: steps.detect.outputs.found == 'true' && inputs.browser
+        name: Do the screens change
         run: |
-          if [ -f pnpm-lock.yaml ]; then
-            pnpm install --frozen-lockfile
+          if "$RUNNER_TEMP/ci/scripts/ci.sh" screens .; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
           else
-            pnpm install
+            echo "No screen changes, no browser tests." >> "$GITHUB_STEP_SUMMARY"
           fi
 
       - if: steps.detect.outputs.found == 'true'
-        name: Lint
-        run: pnpm run --if-present lint
+        name: Check
+        env:
+          SKIP_BUILD: ${{ steps.screens.outputs.changed == 'true' && '1' || '' }}
+        run: |
+          "$RUNNER_TEMP/ci/scripts/ci.sh" node .
+          "$RUNNER_TEMP/ci/scripts/ci.sh" extras .
 
-      - if: steps.detect.outputs.found == 'true'
-        name: Typecheck
-        run: pnpm run --if-present typecheck
+      - if: steps.screens.outputs.changed == 'true'
+        name: Keep the browsers
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles(format('{0}/pnpm-lock.yaml', inputs.working-directory)) }}
+          restore-keys: playwright-${{ runner.os }}-
 
-      - if: steps.detect.outputs.found == 'true'
-        name: Test
-        run: pnpm run --if-present test
-
-      - if: steps.detect.outputs.found == 'true'
-        name: Build
-        run: pnpm run --if-present build
+      - if: steps.screens.outputs.changed == 'true'
+        name: Browser tests
+        run: '"$RUNNER_TEMP/ci/scripts/ci.sh" browser .'
