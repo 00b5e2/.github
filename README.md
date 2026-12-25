@@ -7,6 +7,7 @@ The public face of the 00b5e2 organisation on GitHub. It holds no code:
 - `profile/`: the organisation page everyone sees at github.com/00b5e2.
 - `.github/ISSUE_TEMPLATE/` and `.github/pull_request_template.md`: the issue and pull request templates every repo uses.
 - `.github/workflows/`: the shared workflows every repo calls.
+- `scripts/`: what those workflows run, and what a laptop runs.
 - `renovate-config.json`: the Renovate preset every repo extends.
 - `SECURITY.md`: how to report a security problem.
 
@@ -19,8 +20,8 @@ Each one reports a single check, `ci / build`, when the caller names its job `ci
 | workflow | for | what it does |
 | --- | --- | --- |
 | `go.yml` | engine, api, cli | gofmt, go vet, go test with the race detector, go build |
-| `node.yml` | brand, emails, login, dash, admin, landing, docs | pnpm install, then lint, typecheck, test and build when the script exists |
-| `container.yml` | everything that ships an image | joins the tailnet as `tag:runner-00b5e2`, pushes `<registry>/<repo>:<commit sha>` |
+| `node.yml` | brand, emails, login, dash, admin, landing, docs | pnpm install, then lint, typecheck, test and build when the script exists; with `browser: true`, the Playwright tests when a screen changes |
+| `container.yml` | everything that ships an image | joins the tailnet as `tag:runner-00b5e2`, pushes `<registry>/<repo>:<commit sha>` and tells infra, which opens the pull request that runs it |
 | `lint.yml` | .github, .github-private, infra | actionlint, and no middle dots or long dashes |
 
 A repo calls them like this:
@@ -29,22 +30,43 @@ A repo calls them like this:
 name: ci
 on:
   pull_request:
+    paths-ignore: ["*.md", "renovate.json"]
   push:
     branches: [main]
+    paths-ignore: ["*.md", "renovate.json", ".github/**"]
 permissions:
   contents: read
   packages: read
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   ci:
-    uses: 00b5e2/.github/.github/workflows/go.yml@main
+    if: github.event_name == 'pull_request'
+    uses: 00b5e2/.github/.github/workflows/node.yml@main
+    with:
+      browser: true
   image:
     if: github.event_name == 'push'
-    needs: ci
     uses: 00b5e2/.github/.github/workflows/container.yml@main
     secrets: inherit
 ```
 
-`container.yml` needs these at the organisation level: the secrets `TS_OAUTH_CLIENT_ID`, `TS_OAUTH_SECRET` and `REGISTRY_PASSWORD`, and the variables `REGISTRY_HOST` and `REGISTRY_USER`. The registry only answers inside the tailnet, and the Tailscale policy lets `tag:runner-00b5e2` reach it on tcp 5000 and nothing else.
+Minutes are limited, so main does not repeat the checks of its pull request, and browser tests share the job, the install and the build with the rest.
+
+## On a laptop
+
+The workflows only prepare the runner; the work is in `scripts/`, so it can be done without Actions:
+
+```sh
+scripts/ci-local.sh ../dash            # what CI checks, on a clean copy of the last commit
+scripts/ci-local.sh --status ../dash   # and publish the result on that commit, as "ci-local"
+scripts/push-image.sh ../dash          # build main, push it, open the pull request in infra
+```
+
+`push-image.sh` needs `ssh 00b5e2`; the registry password stays on the machine. Publishing infra by hand is `scripts/publish.sh` in infra.
+
+`container.yml` needs these at the organisation level: the secrets `TS_OAUTH_CLIENT_ID`, `TS_OAUTH_SECRET`, `REGISTRY_PASSWORD` and `INFRA_DEPLOY_KEY`, and the variables `REGISTRY_HOST` and `REGISTRY_USER`. The registry only answers inside the tailnet, and the Tailscale policy lets `tag:runner-00b5e2` reach it on tcp 5000 and nothing else.
 
 ## How it ships
 
