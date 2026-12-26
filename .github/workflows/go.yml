@@ -4,6 +4,8 @@
 #     ci:
 #       uses: 00b5e2/.github/.github/workflows/go.yml@main
 # The check is reported as "ci / build". A repo without go.mod yet passes with a note.
+# The checks are scripts/ci.sh, the same a laptop runs with scripts/ci-local.sh. On a
+# push to main it does nothing: the pull request proved it, and minutes are few.
 name: go
 
 on:
@@ -32,7 +34,10 @@ jobs:
       - id: detect
         name: Look for go.mod
         run: |
-          if [ -f go.mod ]; then
+          if [ "$GITHUB_EVENT_NAME" = push ]; then
+            echo "found=false" >> "$GITHUB_OUTPUT"
+            echo "Checked in the pull request." >> "$GITHUB_STEP_SUMMARY"
+          elif [ -f go.mod ]; then
             echo "found=true" >> "$GITHUB_OUTPUT"
           else
             echo "found=false" >> "$GITHUB_OUTPUT"
@@ -46,23 +51,17 @@ jobs:
           cache-dependency-path: ${{ inputs.working-directory }}/go.sum
 
       - if: steps.detect.outputs.found == 'true'
-        name: Format
-        run: |
-          unformatted="$(gofmt -l .)"
-          if [ -n "$unformatted" ]; then
-            echo "Run gofmt on:"
-            echo "$unformatted"
-            exit 1
-          fi
+        name: Shared scripts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: 00b5e2/.github
+          ref: ${{ github.repository == '00b5e2/.github' && github.sha || 'main' }}
+          path: .ci
+          persist-credentials: false
+      - if: steps.detect.outputs.found == 'true'
+        run: mv "$GITHUB_WORKSPACE/.ci" "$RUNNER_TEMP/ci"
+        working-directory: ${{ runner.temp }}
 
       - if: steps.detect.outputs.found == 'true'
-        name: Vet
-        run: go vet ./...
-
-      - if: steps.detect.outputs.found == 'true'
-        name: Test
-        run: go test -race -count=1 ./...
-
-      - if: steps.detect.outputs.found == 'true'
-        name: Build
-        run: go build ./...
+        name: Check
+        run: '"$RUNNER_TEMP/ci/scripts/ci.sh" go .'
