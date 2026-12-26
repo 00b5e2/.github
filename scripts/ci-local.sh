@@ -20,11 +20,13 @@ here=$(cd "$(dirname "$0")" && pwd)
 work=$(mktemp -d); database=""; repo=.; folder=none
 trap 'cd /; [ -z "$database" ] || docker rm -f -v "$database" >/dev/null 2>&1 || true; git -C "$repo" worktree remove --force "$work/$folder" 2>/dev/null || true; rm -rf "$work"' EXIT
 browser=auto; image=0; status=0
+usage() { awk 'NR > 1 { if (!/^#/) exit; sub(/^# ?/, ""); print }' "$0"; }
 while [ $# -gt 0 ]; do
   case "$1" in
     --browser) browser=always ;; --no-browser) browser=never ;;
     --image) image=1 ;; --status) status=1 ;;
-    -*) awk 'NR > 1 { if (!/^#/) exit; sub(/^# ?/, ""); print }' "$0"; exit 2 ;;
+    -h | --help) usage; exit 0 ;;
+    -*) usage >&2; echo "ci-local.sh: there is no option $1" >&2; exit 2 ;;
     *) repo=$1 ;;
   esac; shift
 done

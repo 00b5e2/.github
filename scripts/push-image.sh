@@ -24,11 +24,16 @@ VIA=${RELEASE_VIA:-ssh}
 MACHINE=${RELEASE_MACHINE:-00b5e2}
 REGISTRY=${REGISTRY:-00b5e2.taila150ab.ts.net:5000}
 image=""; dockerfile=Dockerfile; context=.; push=1; repo=.; only=""
+usage() { awk 'NR > 1 { if (!/^#/) exit; sub(/^# ?/, ""); print }' "$0"; }
 while [ $# -gt 0 ]; do
+  case "$1" in
+    --image | --dockerfile | --context | --commit) [ $# -gt 1 ] || { echo "push-image.sh: $1 needs a value" >&2; exit 2; } ;;
+  esac
   case "$1" in
     --image) image=$2; shift ;; --dockerfile) dockerfile=$2; shift ;; --context) context=$2; shift ;;
     --commit) only=$2; shift ;; --build-only) push=0 ;;
-    -*) awk 'NR > 1 { if (!/^#/) exit; sub(/^# ?/, ""); print }' "$0"; exit 2 ;;
+    -h | --help) usage; exit 0 ;;
+    -*) usage >&2; echo "push-image.sh: there is no option $1" >&2; exit 2 ;;
     *) repo=$1 ;;
   esac; shift
 done
