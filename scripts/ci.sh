@@ -74,10 +74,10 @@ case "$stack" in
     ;;
   browser)
     name=$(browser_script); [ -n "$name" ] || { echo "No browser tests."; exit 0; }
-    if [ -n "${CI:-}" ]; then step browsers pnpm exec playwright install --with-deps chromium webkit
+    if [ -n "${GITHUB_ACTIONS:-}" ]; then step browsers pnpm exec playwright install --with-deps chromium webkit
     else step browsers pnpm exec playwright install chromium webkit; fi
     # Some configurations start a build that must exist already.
-    grep -q "pnpm build" playwright.config.ts || script build
+    grep -v '^ *//' playwright.config.ts | grep -q "pnpm build" || script build
     step "$name" pnpm run "$name"
     ;;
   screens)
