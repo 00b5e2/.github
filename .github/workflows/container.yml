@@ -1,9 +1,10 @@
 # Reusable: build the repo's container image and push it to the 00b5e2 registry.
 # The runner joins the tailnet for a few minutes as tag:runner-00b5e2 (the
 # Tailscale policy lets that tag reach only the registry, tcp 5000), logs in as
-# the registry user of REGISTRY_USER, pushes <registry>/<image>:<commit sha> and tells
-# 00b5e2/infra, which opens the pull request that puts it in production. The work is
-# scripts/push-image.sh, which does the same by hand.
+# the registry user of REGISTRY_USER, pushes <registry>/<image>:<commit sha> and
+# prints, also in the summary of the run, the command that proposes it in 00b5e2/infra. A
+# person runs it: nothing here can write there. The work is scripts/push-image.sh, which
+# does the same by hand.
 #
 # Call it from a repo, after the checks, on pushes to main:
 #   jobs:
@@ -15,8 +16,7 @@
 #
 # Needs, at the organisation level:
 #   secrets   TS_OAUTH_CLIENT_ID, TS_OAUTH_SECRET (Tailscale OAuth client, tag:runner-00b5e2)
-#             REGISTRY_PASSWORD (password of the registry user REGISTRY_USER)
-#             INFRA_DEPLOY_KEY (says "new image" in infra; without it the pin is by hand)
+#             REGISTRY_PASSWORD (password of REGISTRY_USER; only for the repositories that push)
 #   variables REGISTRY_HOST (00b5e2.taila150ab.ts.net:5000), REGISTRY_USER (release)
 # A repo without a Dockerfile yet passes with a note.
 name: container
@@ -46,8 +46,6 @@ on:
       TS_OAUTH_SECRET:
         required: false
       REGISTRY_PASSWORD:
-        required: false
-      INFRA_DEPLOY_KEY:
         required: false
     outputs:
       image:
@@ -165,7 +163,6 @@ jobs:
           CACHE_FLAGS: >-
             --cache-from=type=gha,scope=${{ inputs.image || github.event.repository.name }}
             --cache-to=type=gha,mode=max,scope=${{ inputs.image || github.event.repository.name }}
-          INFRA_DEPLOY_KEY: ${{ github.ref == 'refs/heads/main' && secrets.INFRA_DEPLOY_KEY || '' }}
         run: |
           options=(--image "$IMAGE" --dockerfile "$DOCKERFILE" --context "$CONTEXT")
           [ "$PUSH" = true ] || options+=(--build-only)

@@ -21,7 +21,7 @@ Each one reports a single check, `ci / build`, when the caller names its job `ci
 | --- | --- | --- |
 | `go.yml` | engine, api, cli | gofmt, go vet, go test with the race detector, go build |
 | `node.yml` | brand, emails, login, dash, admin, landing, docs | pnpm install, then lint, typecheck, test and build when the script exists; with `browser: true`, the Playwright tests when a screen changes |
-| `container.yml` | everything that ships an image | joins the tailnet as `tag:runner-00b5e2`, pushes `<registry>/<repo>:<commit sha>` and tells infra, which opens the pull request that runs it |
+| `container.yml` | everything that ships an image | joins the tailnet as `tag:runner-00b5e2`, pushes `<registry>/<repo>:<commit sha>` and prints the command that proposes it in infra; a person runs it |
 | `lint.yml` | .github, .github-private, infra | actionlint, and no middle dots or long dashes |
 
 A repo calls them like this:
@@ -61,12 +61,14 @@ The workflows only prepare the runner; the work is in `scripts/`, so it can be d
 ```sh
 scripts/ci-local.sh ../dash            # what CI checks, on a clean copy of the last commit
 scripts/ci-local.sh --status ../dash   # and publish the result on that commit, as "ci-local"
-scripts/push-image.sh ../dash          # build main, push it, open the pull request in infra
+scripts/push-image.sh ../dash          # build main, push it, print the command for infra
 ```
 
 `push-image.sh` needs `ssh 00b5e2`; the registry password stays on the machine. Publishing infra by hand is `scripts/publish.sh` in infra.
 
-`container.yml` needs these at the organisation level: the secrets `TS_OAUTH_CLIENT_ID`, `TS_OAUTH_SECRET`, `REGISTRY_PASSWORD` and `INFRA_DEPLOY_KEY`, and the variables `REGISTRY_HOST` and `REGISTRY_USER`. The registry only answers inside the tailnet, and the Tailscale policy lets `tag:runner-00b5e2` reach it on tcp 5000 and nothing else.
+Every image carries its build provenance, in CI and by hand: `docker buildx imagetools inspect <image> --format '{{json .Provenance}}'`. It is `mode=min`, because `max` also publishes the values of the build arguments. It is not signed: it says how the image was built, it does not prove it.
+
+`container.yml` needs these at the organisation level: the secrets `TS_OAUTH_CLIENT_ID`, `TS_OAUTH_SECRET` and `REGISTRY_PASSWORD` (this one only for the repositories that push an image), and the variables `REGISTRY_HOST` and `REGISTRY_USER`. The registry only answers inside the tailnet, and the Tailscale policy lets `tag:runner-00b5e2` reach it on tcp 5000 and nothing else.
 
 ## How it ships
 
