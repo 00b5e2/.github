@@ -54,9 +54,12 @@ if [ "$VIA" = ssh ] && [ -z "${BUILDX_BUILDER:-}" ]; then
   docker buildx inspect "$BUILDX_BUILDER" >/dev/null 2>&1 || docker buildx create --name "$BUILDX_BUILDER" >/dev/null
 fi
 
+# The image carries where it came from: commit, base images, builder. mode=min on purpose:
+# max also writes the values of the build arguments and the Dockerfile. With it the digest
+# is that of an index with the amd64 image and its attestation.
 build() { # buildx output
   # shellcheck disable=SC2086 # CACHE_FLAGS is a list of flags
-  docker buildx build --platform linux/amd64 --provenance=false --sbom=false \
+  docker buildx build --platform linux/amd64 --provenance=mode=min --sbom=false \
     --label "org.opencontainers.image.source=https://github.com/$slug" \
     --label "org.opencontainers.image.revision=$commit" \
     ${CACHE_FLAGS:-} -f "$dockerfile" -t "$ref" --metadata-file "$work/meta.json" --output "$1" "$context" >&2

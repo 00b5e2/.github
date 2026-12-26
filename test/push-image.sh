@@ -27,7 +27,7 @@ chmod +x "$WORK/bin/"*
 # An app with a bare "origin".
 repo() { git init -q -b main "$WORK/$1"; }
 publish() { git -C "$WORK/$1" add -A; git -C "$WORK/$1" commit -q -m test; git clone -q --bare "$WORK/$1" "$WORK/00b5e2/$1.git"; git -C "$WORK/$1" remote add origin "$WORK/00b5e2/$1.git"; }
-repo app; printf 'FROM scratch\nCOPY hello /hello\n' > "$WORK/app/Dockerfile"; echo hi > "$WORK/app/hello"; publish app
+repo app; printf 'FROM scratch\nARG WORD=do-not-tell\nCOPY hello /hello\n' > "$WORK/app/Dockerfile"; echo hi > "$WORK/app/hello"; publish app
 commit=$(git -C "$WORK/app" rev-parse HEAD)
 echo "not committed" > "$WORK/app/hello"
 export REGISTRY=127.0.0.1:$PORT
@@ -43,6 +43,23 @@ check "in CI it builds without pushing" ci --build-only --image other
 check "in CI it builds and pushes" keep ci --image ci-app
 check "and it prints the same command" prints ci-app
 check "the digest is an output" grep -q '^digest=sha256:' "$WORK/outputs"
+
+# The provenance: in the image, by hand and in CI, without the build arguments.
+provenance() { # image; prints the attestation
+  local ref=$REGISTRY/$1 d
+  d=$(crane manifest "$ref:$commit" | python3 -c 'import json,sys; print(next(m["digest"] for m in json.load(sys.stdin)["manifests"] if m.get("annotations",{}).get("vnd.docker.reference.type") == "attestation-manifest"))')
+  crane blob "$ref@$(crane manifest "$ref@$d" | python3 -c 'import json,sys; print(json.load(sys.stdin)["layers"][0]["digest"])')"
+}
+told() { provenance "$1" | grep -q slsa.dev/provenance; }
+quiet() { provenance "$1" > "$WORK/att" && ! grep -q "do-not-tell\|build-arg:WORD\|COPY hello" "$WORK/att"; }
+amd64() { [ "$(crane config "$REGISTRY/$1:$commit" --platform linux/amd64 | python3 -c 'import json,sys; print(json.load(sys.stdin)["architecture"])')" = amd64 ]; }
+CACHE_FLAGS="--build-arg WORD=do-not-tell"; export CACHE_FLAGS
+check "with a build argument" ci --image ci-app
+for i in app ci-app; do
+  check "$i carries its provenance" told "$i"
+  check "$i does not tell the build arguments nor the Dockerfile" quiet "$i"
+  check "$i by tag is amd64" amd64 "$i"
+done
 
 [ "$fails" = 0 ] || { echo "$fails failed"; exit 1; }
 echo "all passed"

@@ -66,6 +66,8 @@ scripts/push-image.sh ../dash          # build main, push it, print the command 
 
 `push-image.sh` needs `ssh 00b5e2`; the registry password stays on the machine. Publishing infra by hand is `scripts/publish.sh` in infra.
 
+Every image carries its build provenance, in CI and by hand: `docker buildx imagetools inspect <image> --format '{{json .Provenance}}'`. It is `mode=min`, because `max` also publishes the values of the build arguments. It is not signed: it says how the image was built, it does not prove it.
+
 `container.yml` needs these at the organisation level: the secrets `TS_OAUTH_CLIENT_ID`, `TS_OAUTH_SECRET` and `REGISTRY_PASSWORD` (this one only for the repositories that push an image), and the variables `REGISTRY_HOST` and `REGISTRY_USER`. The registry only answers inside the tailnet, and the Tailscale policy lets `tag:runner-00b5e2` reach it on tcp 5000 and nothing else.
 
 ## How it ships
