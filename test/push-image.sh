@@ -4,7 +4,7 @@
 # ssh and sudo are stand-ins. Needs docker and crane. Takes about a minute.
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
-WORK=$(mktemp -d); NAME=push-image-test-$$; PORT=${PORT:-5059}
+WORK=$(mktemp -d); NAME=push-image-test-$$; PORT=${PORT:-$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')}
 trap 'docker rm -f "$NAME" >/dev/null 2>&1 || true; docker buildx rm "$NAME" >/dev/null 2>&1 || true; rm -rf "$WORK"' EXIT
 docker run -d --rm --name "$NAME" -p "127.0.0.1:$PORT:5000" registry:2 >/dev/null
 fails=0
@@ -13,14 +13,15 @@ check() { local n=$1; shift; if "$@" >"$WORK/out" 2>&1; then ok "$n"; else echo 
 
 keep() { "$@" > "$WORK/said"; }
 
-mkdir -p "$WORK/bin"
+mkdir -p "$WORK/bin"; export WORK
 cat > "$WORK/bin/ssh" <<'SH'
 #!/usr/bin/env bash
 shift; exec bash -c "$*"
 SH
 cat > "$WORK/bin/sudo" <<'SH'
 #!/usr/bin/env bash
-case "$1" in test) exit 0 ;; cat) echo secret ;; esac
+record=$WORK/images-pushed
+case "$1" in test) exit 0 ;; cat) echo secret ;; tee) [ ! -f "$WORK/full" ] || exit 1; tee -a "$record" ;; grep) grep "$2" "$3" "$record" ;; esac
 SH
 chmod +x "$WORK/bin/"*
 
@@ -35,7 +36,11 @@ prints() { tail -n1 "$WORK/said" | grep -qx "scripts/propose-pin.sh $1 $commit $
 
 check "by hand it builds and pushes" keep env PATH="$WORK/bin:$PATH" "$ROOT/scripts/push-image.sh" "$WORK/app"
 check "what was not committed is not in the image" sh -c "crane export '$REGISTRY/app:$commit' - --platform linux/amd64 | tar -xO hello | grep -qx hi"
-check "the last line is the command for infra, with the digest in the registry" prints app " --pushed-by-hand"
+check "the last line is the command for infra, with the digest in the registry" prints app
+check "the machine wrote down that digest" grep -q "^app $commit $(crane digest "$REGISTRY/app:$commit") 20" "$WORK/images-pushed"
+touch "$WORK/full"
+check "when it cannot be written down, it fails and proposes nothing" sh -c "! PATH='$WORK/bin:$PATH' '$ROOT/scripts/push-image.sh' '$WORK/app' | grep propose-pin"
+rm "$WORK/full"
 
 docker buildx create --name "$NAME" --driver-opt network=host >/dev/null
 ci() { env BUILDX_BUILDER="$NAME" RELEASE_VIA=here IMAGE_COMMIT="$commit" GITHUB_OUTPUT="$WORK/outputs" "$ROOT/scripts/push-image.sh" "$@" "$WORK/app"; }

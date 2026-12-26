@@ -64,7 +64,9 @@ scripts/ci-local.sh --status ../dash   # and publish the result on that commit, 
 scripts/push-image.sh ../dash          # build main, push it, print the command for infra
 ```
 
-`push-image.sh` needs `ssh 00b5e2`; the registry password stays on the machine. Publishing infra by hand is `scripts/publish.sh` in infra.
+Several `ci-local.sh` can run at once. The browser tests of one repository wait for each other; a test database is a container with its own port.
+
+`push-image.sh` needs `ssh 00b5e2`; the registry password stays on the machine, which writes down each image and digest in `/var/lib/00b5e2/images-pushed`. infra only accepts an image that a run or that file names. Publishing infra by hand is `scripts/publish.sh` in infra.
 
 Every image carries its build provenance, in CI and by hand: `docker buildx imagetools inspect <image> --format '{{json .Provenance}}'`. It is `mode=min`, because `max` also publishes the values of the build arguments. It is not signed: it says how the image was built, it does not prove it.
 

@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Builds the image of a platform repository, pushes it and prints the command that
-# proposes it in 00b5e2/infra, to run there with your own gh session. The shared container workflow runs it on every merge to main; by hand it
-# does the same through `ssh 00b5e2`, where the registry password stays.
+# proposes it in 00b5e2/infra, to run there with your own gh session. The shared container
+# workflow runs it on every merge to main; by hand it does the same through `ssh 00b5e2`,
+# where the registry password stays.
 #
 #   push-image.sh [options] [repository folder]
 #
@@ -11,7 +12,10 @@
 #   --build-only         do not push
 #   --commit <commit>    that commit instead of origin/main; only with --build-only
 #
-# By hand it builds origin/main from a clean copy, never what is in the folder.
+# By hand it builds origin/main from a clean copy, never what is in the folder, and the
+# control machine writes down what was pushed, in /var/lib/00b5e2/images-pushed. That is
+# what infra looks at, as it looks at the log of the run when CI pushed it: the password of
+# the registry, that every repository with images has, cannot write there.
 #
 # In CI (RELEASE_VIA=here): docker is logged in to the registry, IMAGE_COMMIT is the
 # commit and CACHE_FLAGS go to buildx. It holds nothing that can write to infra.
@@ -51,7 +55,8 @@ ref=$REGISTRY/$image:$commit
 # processor needs nothing installed.
 if [ "$VIA" = ssh ] && [ -z "${BUILDX_BUILDER:-}" ]; then
   export BUILDX_BUILDER=images-00b5e2
-  docker buildx inspect "$BUILDX_BUILDER" >/dev/null 2>&1 || docker buildx create --name "$BUILDX_BUILDER" >/dev/null
+  docker buildx inspect "$BUILDX_BUILDER" >/dev/null 2>&1 || docker buildx create --name "$BUILDX_BUILDER" >/dev/null 2>&1 \
+    || docker buildx inspect "$BUILDX_BUILDER" >/dev/null   # somebody else made it just now
 fi
 
 # The image carries where it came from: commit, base images, builder. mode=min on purpose:
@@ -66,11 +71,14 @@ build() { # buildx output
 }
 
 if [ "$push" = 0 ]; then build type=cacheonly; say "built $image at $commit"; exit 0; fi
+# The digest is the one of what was built here, never what the tag says afterwards.
+built() { python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["containerimage.digest"])' "$work/meta.json"; }
 if [ "$VIA" = here ]; then
   build type=image,oci-mediatypes=true,push=true
-  digest=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["containerimage.digest"])' "$work/meta.json")
+  digest=$(built)
 else
   build "type=oci,oci-mediatypes=true,dest=$work/image.tar"
+  digest=$(built)
   remote=$(cat <<'REMOTE'
 set -euo pipefail
 work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
@@ -79,18 +87,19 @@ user=ci; if sudo test -f /etc/00b5e2/registry-release-password; then user=releas
 auth=$(sudo cat "/etc/00b5e2/registry-$user-password" | tr -d '\n' | sed "s/^/$user:/" | base64 -w0)
 (umask 077; printf '{"auths":{"%s":{"auth":"%s"}}}' "${1%%/*}" "$auth" > "$work/docker/config.json")
 DOCKER_CONFIG=$work/docker crane push "$work/image" "$1" >/dev/null
-DOCKER_CONFIG=$work/docker crane digest "$1"
+DOCKER_CONFIG=$work/docker crane digest "${1%:*}@$2" >/dev/null
+line="$3 ${1##*:} $2 $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+printf '%s\n' "$line" | sudo tee -a /var/lib/00b5e2/images-pushed >/dev/null
+sudo grep -qxF "$line" /var/lib/00b5e2/images-pushed
 REMOTE
 )
   # shellcheck disable=SC2029 # quoted here on purpose
-  digest=$(ssh "$MACHINE" "bash -c $(printf '%q' "$remote") push $(printf '%q' "$ref")" < "$work/image.tar")
+  ssh "$MACHINE" "bash -c $(printf '%q' "$remote") push $(printf '%q ' "$ref" "$digest" "$image")" < "$work/image.tar" \
+    || { say "not pushed, or not written down; run it again"; exit 1; }
 fi
-[[ $digest =~ ^sha256:[0-9a-f]{64}$ ]] || { say "no digest came back: $digest"; exit 1; }
+[[ $digest =~ ^sha256:[0-9a-f]{64}$ ]] || { say "no digest: $digest"; exit 1; }
 say "pushed $ref@$digest"
 echo "$ref@$digest"
 [ -z "${GITHUB_OUTPUT:-}" ] || { echo "image=$ref"; echo "digest=$digest"; } >> "$GITHUB_OUTPUT"
 say "to put it in production, in a checkout of 00b5e2/infra:"
-# infra looks for the digest in the run of the repository. By hand there is no run, and
-# whoever pushed it says so.
-by=""; [ "$VIA" = here ] || by=" --pushed-by-hand"
-echo "scripts/propose-pin.sh $image $commit $digest$by"
+echo "scripts/propose-pin.sh $image $commit $digest"
