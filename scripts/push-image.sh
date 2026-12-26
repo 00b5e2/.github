@@ -90,4 +90,7 @@ say "pushed $ref@$digest"
 echo "$ref@$digest"
 [ -z "${GITHUB_OUTPUT:-}" ] || { echo "image=$ref"; echo "digest=$digest"; } >> "$GITHUB_OUTPUT"
 say "to put it in production, in a checkout of 00b5e2/infra:"
-echo "scripts/propose-pin.sh $image $commit $digest"
+# infra looks for the digest in the run of the repository. By hand there is no run, and
+# whoever pushed it says so.
+by=""; [ "$VIA" = here ] || by=" --pushed-by-hand"
+echo "scripts/propose-pin.sh $image $commit $digest$by"
