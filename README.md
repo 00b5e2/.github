@@ -70,6 +70,26 @@ Several `ci-local.sh` can run at once. The browser tests of one repository wait 
 
 Every image carries its build provenance, in CI and by hand: `docker buildx imagetools inspect <image> --format '{{json .Provenance}}'`. It is `mode=min`, because `max` also publishes the values of the build arguments. It is not signed: it says how the image was built, it does not prove it.
 
+### The key of the server actions
+
+dash, login, landing and admin are Next.js sites. Next.js makes the name of each server action from a key and, without one, makes the key up in every build. Then a page that is open while a version changes sends a name that the new server does not know, and what was written is lost. So each site has one key, the same in every release:
+
+```sh
+scripts/site-key.sh make dash login landing admin   # once; it never replaces one
+scripts/site-key.sh check dash                      # is it there, and its fingerprint
+scripts/site-key.sh rotate dash                     # a new one, from the next release
+```
+
+- **Where it is.** In the Keychain, account `00b5e2`, `server-actions-key-<site>`. `push-image.sh` gives it to the build as a secret. It is never shown: the logs have its fingerprint, the first 12 characters of a hash. A Dockerfile that asks for the secret is what makes a site need a key, and it also needs `ARG SERVER_ACTIONS_FINGERPRINT`, because Docker does not look at secrets to reuse a layer.
+- **Without it.** Nothing is built to push, and it says how to make it. `ci-local.sh` and `--build-only` make one up, because that image goes nowhere. Outside Docker, `pnpm build` makes up its own as always.
+- **In CI.** It is the secret `SERVER_ACTIONS_KEY` of each repository. It has to be the same key: `security find-generic-password -a 00b5e2 -s server-actions-key-dash -w | gh secret set SERVER_ACTIONS_KEY -R 00b5e2/dash`. These images do not go to the cache of Actions, because its layers have the key.
+- **What it opens.** Next.js reads the key from two files of the server, so whoever can read the image can read it, as they could read the one that was made up. With it they can read and write what an action carries inside, when it is a function in a page that uses values of that page. Today no action of the four carries anything. It does not open an account, a session, a cookie or data, and every action still does its own checks. So: **an action never trusts what it carries**. Send an id and check it again.
+- **When to rotate.** When somebody who should not have it could read an image, the Keychain or the secret in CI, or when a computer with it is lost. Not on a date: it opens nothing by itself. Then publish the site, and change the secret in CI if it is there.
+- **If it is lost.** `make` it again. A rotation and a loss cost the same: the forms that are open at the next release are lost once. So does the first release with a key.
+- **What it does not cover.** The name also comes from the file and the name of the action. When one moves or is renamed, or takes other fields, think of the pages that are open: keep the old one for one release.
+
+`test/open-forms.sh` publishes three versions of a small site to a throwaway registry and sends forms from one to another.
+
 `container.yml` needs these at the organisation level: the secrets `TS_OAUTH_CLIENT_ID`, `TS_OAUTH_SECRET` and `REGISTRY_PASSWORD` (this one only for the repositories that push an image), and the variables `REGISTRY_HOST` and `REGISTRY_USER`. The registry only answers inside the tailnet, and the Tailscale policy lets `tag:runner-00b5e2` reach it on tcp 5000 and nothing else.
 
 ## How it ships
