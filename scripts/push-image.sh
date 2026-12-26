@@ -9,6 +9,7 @@
 #   --dockerfile <path>  Dockerfile by default
 #   --context <path>     . by default
 #   --build-only         neither push nor pin
+#   --commit <commit>    that commit instead of origin/main; only with --build-only
 #   --no-pin             push without proposing the pin
 #
 # By hand it builds origin/main from a clean copy, never what is in the folder.
@@ -20,11 +21,11 @@ VIA=${RELEASE_VIA:-ssh}
 MACHINE=${RELEASE_MACHINE:-00b5e2}
 REGISTRY=${REGISTRY:-00b5e2.taila150ab.ts.net:5000}
 INFRA=${INFRA_REPO:-git@github.com:00b5e2/infra.git}
-image=""; dockerfile=Dockerfile; context=.; push=1; pin=1; repo=.
+image=""; dockerfile=Dockerfile; context=.; push=1; pin=1; repo=.; only=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --image) image=$2; shift ;; --dockerfile) dockerfile=$2; shift ;; --context) context=$2; shift ;;
-    --build-only) push=0; pin=0 ;; --no-pin) pin=0 ;;
+    --commit) only=$2; shift ;; --build-only) push=0; pin=0 ;; --no-pin) pin=0 ;;
     -*) awk 'NR > 1 { if (!/^#/) exit; sub(/^# ?/, ""); print }' "$0"; exit 2 ;;
     *) repo=$1 ;;
   esac; shift
@@ -38,10 +39,22 @@ image=${image:-${slug#*/}}
 if [ "$VIA" = here ]; then
   commit=${IMAGE_COMMIT:?}
 else
-  git fetch -q origin main; commit=$(git rev-parse origin/main)
+  if [ -n "$only" ]; then
+    [ "$push" = 0 ] || { say "--commit needs --build-only: only main is pushed"; exit 2; }
+    commit=$(git rev-parse "$only")
+  else
+    git fetch -q origin main; commit=$(git rev-parse origin/main)
+  fi
   mkdir "$work/src"; git archive --format=tar "$commit" | tar -x -C "$work/src"; cd "$work/src"
 fi
 ref=$REGISTRY/$image:$commit
+
+# Production is amd64. This builder carries its own emulator, so a laptop with another
+# processor needs nothing installed.
+if [ "$VIA" = ssh ] && [ -z "${BUILDX_BUILDER:-}" ]; then
+  export BUILDX_BUILDER=images-00b5e2
+  docker buildx inspect "$BUILDX_BUILDER" >/dev/null 2>&1 || docker buildx create --name "$BUILDX_BUILDER" >/dev/null
+fi
 
 build() { # buildx output
   # shellcheck disable=SC2086 # CACHE_FLAGS is a list of flags

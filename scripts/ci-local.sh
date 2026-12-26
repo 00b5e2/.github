@@ -27,7 +27,7 @@ name=$(git -C "$repo" remote get-url origin | sed -E 's#(\.git)?$##; s#.*[/:]([^
 [ -z "$(git -C "$repo" status --porcelain)" ] || echo "note: there are changes that are not committed; they are not checked"
 
 work=$(mktemp -d); folder=${name#*/}
-trap 'git -C "$repo" worktree remove --force "$work/$folder" 2>/dev/null || true; rm -rf "$work"' EXIT
+trap 'cd /; git -C "$repo" worktree remove --force "$work/$folder" 2>/dev/null || true; rm -rf "$work"' EXIT
 git -C "$repo" worktree add -q --detach "$work/$folder" "$commit"
 cd "$work/$folder"
 CI_BASE=$(git merge-base HEAD origin/main); export CI_BASE
@@ -52,7 +52,7 @@ if [ -f go/go.mod ]; then run go go; fi
 run extras .
 if [ "$image" = 1 ] && [ -f Dockerfile ]; then
   echo "== image"
-  docker build --platform linux/amd64 -q -t "ci-local/$(basename "$name")" . >/dev/null \
+  "$here/push-image.sh" --build-only --commit "$commit" . \
     || { echo "FAILED: image of $name $commit"; report failure; exit 1; }
 fi
 echo "passed: $name $commit in ${SECONDS}s"
