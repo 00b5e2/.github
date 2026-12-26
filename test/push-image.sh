@@ -34,6 +34,12 @@ echo "not committed" > "$WORK/app/hello"
 export REGISTRY=127.0.0.1:$PORT
 prints() { tail -n1 "$WORK/said" | grep -qx "scripts/propose-pin.sh $1 $commit $(crane digest "$REGISTRY/$1:$commit")${2:-}"; }
 
+refuses() { local said; if said=$("$ROOT/scripts/$1" "${@:3}" 2>&1); then return 1; fi; [ "$(tail -n1 <<<"$said")" = "$1: $2" ]; }
+check "an option it does not have is named" refuses push-image.sh "there is no option --no-pin" --no-pin "$WORK/app"
+check "in ci-local.sh too" refuses ci-local.sh "there is no option --nothing" --nothing "$WORK/app"
+check "an option without its value says so" refuses push-image.sh "--image needs a value" --image
+check "--help is not an error" "$ROOT/scripts/push-image.sh" --help
+
 check "by hand it builds and pushes" keep env PATH="$WORK/bin:$PATH" "$ROOT/scripts/push-image.sh" "$WORK/app"
 check "what was not committed is not in the image" sh -c "crane export '$REGISTRY/app:$commit' - --platform linux/amd64 | tar -xO hello | grep -qx hi"
 check "the last line is the command for infra, with the digest in the registry" prints app
