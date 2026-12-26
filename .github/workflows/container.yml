@@ -17,6 +17,7 @@
 # Needs, at the organisation level:
 #   secrets   TS_OAUTH_CLIENT_ID, TS_OAUTH_SECRET (Tailscale OAuth client, tag:runner-00b5e2)
 #             REGISTRY_PASSWORD (password of REGISTRY_USER; only for the repositories that push)
+#             SERVER_ACTIONS_KEY (of each Next.js site, the one of scripts/site-key.sh)
 #   variables REGISTRY_HOST (00b5e2.taila150ab.ts.net:5000), REGISTRY_USER (release)
 # A repo without a Dockerfile yet passes with a note.
 name: container
@@ -46,6 +47,8 @@ on:
       TS_OAUTH_SECRET:
         required: false
       REGISTRY_PASSWORD:
+        required: false
+      SERVER_ACTIONS_KEY:
         required: false
     outputs:
       image:
@@ -160,6 +163,7 @@ jobs:
           CONTEXT: ${{ inputs.context }}
           PUSH: ${{ inputs.push }}
           IMAGE_COMMIT: ${{ github.sha }}
+          SERVER_ACTIONS_KEY: ${{ secrets.SERVER_ACTIONS_KEY }}
           CACHE_FLAGS: >-
             --cache-from=type=gha,scope=${{ inputs.image || github.event.repository.name }}
             --cache-to=type=gha,mode=max,scope=${{ inputs.image || github.event.repository.name }}

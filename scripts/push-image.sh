@@ -17,9 +17,14 @@
 # what infra looks at, as it looks at the log of the run when CI pushed it: the password of
 # the registry, that every repository with images has, cannot write there.
 #
+# A Next.js site also needs its key for the server actions: see scripts/site-key.sh. It is in
+# the Keychain, or in SERVER_ACTIONS_KEY in CI. Without it nothing is pushed; --build-only
+# makes one up, because that image goes nowhere.
+#
 # In CI (RELEASE_VIA=here): docker is logged in to the registry, IMAGE_COMMIT is the
 # commit and CACHE_FLAGS go to buildx. It holds nothing that can write to infra.
 set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
 VIA=${RELEASE_VIA:-ssh}
 MACHINE=${RELEASE_MACHINE:-00b5e2}
 REGISTRY=${REGISTRY:-00b5e2.taila150ab.ts.net:5000}
@@ -64,15 +69,39 @@ if [ "$VIA" = ssh ] && [ -z "${BUILDX_BUILDER:-}" ]; then
     || docker buildx inspect "$BUILDX_BUILDER" >/dev/null   # somebody else made it just now
 fi
 
+# The key goes to the build as a secret, by the environment of one command: not in its
+# arguments, in a file or in a log. Docker does not look at secrets to decide what it has
+# built already, so the fingerprint goes too, as an argument: without it, a build with
+# another key would be taken from the cache.
+cache=${CACHE_FLAGS:-}; site=(); key=""
+if grep -q 'id=server-actions-key' "$dockerfile"; then
+  { set +x; } 2>/dev/null
+  grep -q '^ARG SERVER_ACTIONS_FINGERPRINT' "$dockerfile" || { say "$dockerfile takes the key and has no ARG SERVER_ACTIONS_FINGERPRINT before it, so an old build could be used again"; exit 1; }
+  if [ "$push" = 0 ]; then key=$(openssl rand -base64 32); say "with a key made up for this build"
+  elif [ "$VIA" = here ]; then
+    key=${SERVER_ACTIONS_KEY:-}
+    [ -n "$key" ] || { say "${slug#*/} has no key for its server actions: the secret SERVER_ACTIONS_KEY of the repository is missing. Nothing was built"; exit 1; }
+  else
+    key=$("$here/site-key.sh" read "${slug#*/}") || { say "nothing was built"; exit 1; }
+  fi
+  [[ $key =~ ^[A-Za-z0-9+/]{43}=$ ]] || { say "the key of ${slug#*/} is not 32 bytes in base64. Nothing was built"; exit 1; }
+  fingerprint=$(printf %s "$key" | openssl dgst -sha256 -r | cut -c1-12)
+  [ "$push" = 0 ] || say "with the key $fingerprint of ${slug#*/}"
+  # shellcheck disable=SC2054 # one argument with a comma
+  site=(--secret id=server-actions-key,env=SERVER_ACTIONS_KEY --build-arg "SERVER_ACTIONS_FINGERPRINT=$fingerprint")
+  # The layers of the build have the key, and that cache is read by any run of the repository.
+  cache=$(sed -E 's/--cache-to[= ][^ ]+//g' <<<"$cache")
+fi
+
 # The image carries where it came from: commit, base images, builder. mode=min on purpose:
 # max also writes the values of the build arguments and the Dockerfile. With it the digest
 # is that of an index with the amd64 image and its attestation.
 build() { # buildx output
-  # shellcheck disable=SC2086 # CACHE_FLAGS is a list of flags
-  docker buildx build --platform linux/amd64 --provenance=mode=min --sbom=false \
+  # shellcheck disable=SC2086 # it is a list of flags
+  SERVER_ACTIONS_KEY=$key docker buildx build --platform linux/amd64 --provenance=mode=min --sbom=false \
     --label "org.opencontainers.image.source=https://github.com/$slug" \
     --label "org.opencontainers.image.revision=$commit" \
-    ${CACHE_FLAGS:-} -f "$dockerfile" -t "$ref" --metadata-file "$work/meta.json" --output "$1" "$context" >&2
+    ${site[@]+"${site[@]}"} $cache -f "$dockerfile" -t "$ref" --metadata-file "$work/meta.json" --output "$1" "$context" >&2
 }
 
 if [ "$push" = 0 ]; then build type=cacheonly; say "built $image at $commit"; exit 0; fi
