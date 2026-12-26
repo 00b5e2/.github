@@ -31,17 +31,17 @@ repo app; printf 'FROM scratch\nARG WORD=do-not-tell\nCOPY hello /hello\n' > "$W
 commit=$(git -C "$WORK/app" rev-parse HEAD)
 echo "not committed" > "$WORK/app/hello"
 export REGISTRY=127.0.0.1:$PORT
-prints() { tail -n1 "$WORK/said" | grep -qx "scripts/propose-pin.sh $1 $commit $(crane digest "$REGISTRY/$1:$commit")"; }
+prints() { tail -n1 "$WORK/said" | grep -qx "scripts/propose-pin.sh $1 $commit $(crane digest "$REGISTRY/$1:$commit")${2:-}"; }
 
 check "by hand it builds and pushes" keep env PATH="$WORK/bin:$PATH" "$ROOT/scripts/push-image.sh" "$WORK/app"
 check "what was not committed is not in the image" sh -c "crane export '$REGISTRY/app:$commit' - --platform linux/amd64 | tar -xO hello | grep -qx hi"
-check "the last line is the command for infra, with the digest in the registry" prints app
+check "the last line is the command for infra, with the digest in the registry" prints app " --pushed-by-hand"
 
 docker buildx create --name "$NAME" --driver-opt network=host >/dev/null
 ci() { env BUILDX_BUILDER="$NAME" RELEASE_VIA=here IMAGE_COMMIT="$commit" GITHUB_OUTPUT="$WORK/outputs" "$ROOT/scripts/push-image.sh" "$@" "$WORK/app"; }
 check "in CI it builds without pushing" ci --build-only --image other
 check "in CI it builds and pushes" keep ci --image ci-app
-check "and it prints the same command" prints ci-app
+check "and it prints the command, that it was a run" prints ci-app
 check "the digest is an output" grep -q '^digest=sha256:' "$WORK/outputs"
 
 # The provenance: in the image, by hand and in CI, without the build arguments.
