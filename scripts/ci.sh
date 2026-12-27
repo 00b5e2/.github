@@ -98,6 +98,7 @@ case "$stack" in
     fi
     if [ -f scripts/install.sh ]; then step "install.sh" shellcheck -s sh scripts/install.sh; fi
     if [ -d cmd/dist ]; then step "binaries for every system" go run ./cmd/dist -out "$(mktemp -d)"; fi
+    if [ -f test/parity_test.py ]; then step "parity" python3 test/parity_test.py; fi
     if [ -x scripts/validate.sh ]; then step manifests ./scripts/validate.sh; fi
     ;;
   *) awk 'NR > 1 { if (!/^#/) exit; sub(/^# ?/, ""); print }' "$0"; exit 2 ;;
