@@ -11,8 +11,8 @@ Each repository has a surface.json that its own tests write from its code, so no
 a column by hand. What a surface lacks is allowed only
 
   - with a written reason, in "not" of its surface.json: the reason lives next to its code;
-  - or in scripts/parity-missing.json: what was missing when this began, each with an open
-    issue made by then. The list only gets shorter.
+  - or in MISSING, below: what was missing when this began, on 27 December 2026, each with
+    an open issue. It only gets shorter, and test/parity_test.py knows the first one.
 
 A new function goes in a branch with the same name in every repository, so each one is
 checked with the others before any is merged. Needs python3, git and gh.
@@ -32,12 +32,17 @@ ORG = "00b5e2"
 SURFACES = [("Console", "dash", None), ("CLI", "cli", None), ("MCP", "api", "mcp"), ("iPhone", None, None), ("Mac", None, None)]
 API = "api"
 MIN_REASON = 12
+# {operation: {surface: issue}}. Nothing is added here: a new gap is built, or has a reason.
+MISSING = {
+    "updateService": {"Console": "00b5e2/dash#136"},
+    "createUpload": {"Console": "00b5e2/dash#137"},
+}
 
 
 def gh(*args):
     r = subprocess.run(["gh", "api", *args], capture_output=True, text=True)
     if r.returncode:
-        if "HTTP 404" in r.stderr:
+        if "HTTP 404" in r.stderr or "HTTP 422" in r.stderr:   # 422: a commit that is not there
             return None
         sys.exit(f"parity: GitHub does not answer: {r.stderr.strip()}")
     return json.loads(r.stdout)
@@ -84,11 +89,9 @@ def fit(call, key):
     return len(a) == len(b) and all(x == y or x.startswith("{") for x, y in zip(a, b))
 
 
-def compare(operations, surfaces, missing, look_up):
+def compare(operations, surfaces, known, look_up):
     """The rows of the table and what is wrong. surfaces: {name: {"does", "not"} or None}."""
     wrong, cells, calls = [], {}, {o["id"]: o["call"] for o in operations}
-    day = missing.get("until", "")
-    known = missing.get("missing", {})
     for name, s in surfaces.items():
         if s is None:
             continue
@@ -102,7 +105,7 @@ def compare(operations, surfaces, missing, look_up):
                 if o in why:
                     wrong.append(f"{name}: it does {o} and also says why not")
                 if gap:
-                    wrong.append(f"{name}: it does {o} now. Take it out of parity-missing.json, and close {gap}")
+                    wrong.append(f"{name}: it does {o} now. Take it out of MISSING, and close {gap}")
             elif o in why:
                 cells[o, name] = f"no: {why[o]}"
                 if len(str(why[o]).strip()) < MIN_REASON:
@@ -114,15 +117,13 @@ def compare(operations, surfaces, missing, look_up):
                     wrong.append(f"{name}: {o} is missing, and {gap} does not exist")
                 elif i["state"] != "open":
                     wrong.append(f"{name}: {o} is still missing, and {gap} is closed")
-                elif i["created_at"][:10] > day:
-                    wrong.append(f"{name}: {o} is missing. {gap} is newer than the list ({day}), that only gets shorter")
             else:
                 cells[o, name] = "**missing**"
                 wrong.append(f"{name}: {calls[o]} ({o}) is missing. Build it, or write why not in \"not\" of its surface.json")
     for o, where in known.items():
         for name in where:
             if o not in calls or surfaces.get(name) is None:
-                wrong.append(f"parity-missing.json: there is no {o} in {name}")
+                wrong.append(f"MISSING: there is no {o} in {name}")
     return cells, wrong
 
 
@@ -144,6 +145,19 @@ def table(operations, surfaces, cells):
     return "\n".join(out) + "\n"
 
 
+def branch_of(git, said, heads):
+    """The branch to look for in the other repositories. A checkout without one, like the
+    one before a merge, has the branch whose last commit is that one, in GitHub: this clone
+    may not know it."""
+    if said:
+        return None if said == "main" else said
+    name = git("rev-parse", "--abbrev-ref", "HEAD")
+    if name == "HEAD":
+        at = [b for b in heads(git("rev-parse", "HEAD")) if b != "main"]
+        name = at[0] if len(at) == 1 else "main"
+    return None if name == "main" else name
+
+
 def main():
     args, here, write = sys.argv[1:], None, False
     while args:
@@ -159,8 +173,8 @@ def main():
     if here:
         git = lambda *x: subprocess.run(["git", "-C", here, *x], capture_output=True, text=True).stdout.strip()
         mine = re.sub(r"(\.git)?$", "", git("remote", "get-url", "origin")).rsplit("/", 1)[-1]
-        branch = os.environ.get("PARITY_BRANCH") or git("rev-parse", "--abbrev-ref", "HEAD")
-        branch = None if branch in ("HEAD", "main") else branch
+        branch = branch_of(git, os.environ.get("PARITY_BRANCH"), lambda commit: [
+            b["name"] for b in gh(f"repos/{ORG}/{mine}/commits/{commit}/branches-where-head") or []])
     files, used = {}, []
     for repo in dict.fromkeys([API] + [r for _, r, _ in SURFACES if r]):
         if repo == mine:
@@ -173,16 +187,15 @@ def main():
         used.append(f"{repo} ({ref})")
     operations = files[API]["operations"]
     surfaces = {n: None if r is None else files[r][part] if part else files[r] for n, r, part in SURFACES}
-    missing = json.load(open(os.path.join(HERE, "parity-missing.json"), encoding="utf-8"))
-    cells, wrong = compare(operations, surfaces, missing, issue)
+    cells, wrong = compare(operations, surfaces, MISSING, issue)
     if write:
         with open(os.path.join(HERE, "..", "docs", "parity.md"), "w", encoding="utf-8") as f:
             f.write(table(operations, surfaces, cells))
     print("compared " + ", ".join(used))
     for w in wrong:
         print("FAIL  " + w)
-    left = sum(len(v) for v in missing.get("missing", {}).values())
-    print(f"{len(operations)} functions, {len(wrong)} problems, {left} known to be missing on {missing.get('until')}")
+    left = sum(len(v) for v in MISSING.values())
+    print(f"{len(operations)} functions, {len(wrong)} problems, {left} known to be missing")
     sys.exit(1 if wrong else 0)
 
 

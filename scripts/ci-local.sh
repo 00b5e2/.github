@@ -15,7 +15,8 @@
 # that want a database get one in docker with its own port: macOS only has 32 shared memory
 # segments, and a Postgres of the tests that is killed keeps one.
 # Needs git, python3 and what the repository uses: go, node and pnpm, docker, kubectl. A
-# repository with a surface.json also needs gh: scripts/parity.py reads the others.
+# repository with a surface.json also needs gh: scripts/parity.py reads the others, in the
+# branch with the same name, or in the one that PARITY_BRANCH says.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 work=$(mktemp -d); database=""; repo=.; folder=none
@@ -33,7 +34,7 @@ while [ $# -gt 0 ]; do
 done
 repo=$(git -C "$repo" rev-parse --show-toplevel)
 commit=$(git -C "$repo" rev-parse HEAD)
-branch=$(git -C "$repo" rev-parse --abbrev-ref HEAD)
+branch=${PARITY_BRANCH:-$(git -C "$repo" symbolic-ref -q --short HEAD || true)}
 name=$(git -C "$repo" remote get-url origin | sed -E 's#(\.git)?$##; s#.*[/:]([^/]+/[^/]+)$#\1#')
 [ -z "$(git -C "$repo" status --porcelain)" ] || echo "note: there are changes that are not committed; they are not checked"
 
