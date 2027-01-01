@@ -14,7 +14,9 @@
 # tests of one repository go one at a time, because some start on a fixed port. The tests
 # that want a database get one in docker with its own port: macOS only has 32 shared memory
 # segments, and a Postgres of the tests that is killed keeps one.
-# Needs git and what the repository uses: go, node and pnpm, docker, kubectl.
+# Needs git, python3 and what the repository uses: go, node and pnpm, docker, kubectl. A
+# repository with a surface.json also needs gh: scripts/parity.py reads the others, in the
+# branch with the same name, or in the one that PARITY_BRANCH says.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 work=$(mktemp -d); database=""; repo=.; folder=none
@@ -32,6 +34,7 @@ while [ $# -gt 0 ]; do
 done
 repo=$(git -C "$repo" rev-parse --show-toplevel)
 commit=$(git -C "$repo" rev-parse HEAD)
+branch=${PARITY_BRANCH:-$(git -C "$repo" symbolic-ref -q --short HEAD || true)}
 name=$(git -C "$repo" remote get-url origin | sed -E 's#(\.git)?$##; s#.*[/:]([^/]+/[^/]+)$#\1#')
 [ -z "$(git -C "$repo" status --porcelain)" ] || echo "note: there are changes that are not committed; they are not checked"
 
@@ -89,6 +92,11 @@ if [ -f package.json ]; then
 fi
 if [ -f go/go.mod ]; then run go go; fi
 run extras .
+# Every surface can do the same: api, console, CLI, MCP, and the apps when they exist.
+if [ -f surface.json ]; then
+  echo "== parity"
+  PARITY_BRANCH=$branch python3 "$here/parity.py" --here . || { echo "FAILED: $name $commit"; report failure; exit 1; }
+fi
 if [ "$image" = 1 ] && [ -f Dockerfile ]; then
   echo "== image"
   "$here/push-image.sh" --build-only --commit "$commit" . \

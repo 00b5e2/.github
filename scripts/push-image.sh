@@ -61,6 +61,13 @@ else
 fi
 ref=$REGISTRY/$image:$commit
 
+# Nothing goes out while a surface lacks something that another one has (docs/parity.md).
+# PARITY_SKIP="why" is for a repair that cannot wait. CI cannot read the other repositories.
+if [ "$push" = 1 ] && [ "$VIA" = ssh ] && [ -f surface.json ]; then
+  if [ -n "${PARITY_SKIP:-}" ]; then say "without comparing the surfaces: $PARITY_SKIP"
+  else "$here/parity.py" >&2 || { say "the surfaces cannot do the same, so nothing was built"; exit 1; }; fi
+fi
+
 # Production is amd64. This builder carries its own emulator, so a laptop with another
 # processor needs nothing installed.
 if [ "$VIA" = ssh ] && [ -z "${BUILDX_BUILDER:-}" ]; then
