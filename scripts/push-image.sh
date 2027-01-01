@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Builds the image of a platform repository, pushes it and prints the command that
 # proposes it in 00b5e2/infra, to run there with your own gh session. The shared container
-# workflow runs it on every merge to main; by hand it does the same through `ssh 00b5e2`,
+# workflow runs it when somebody asks for an image; by hand it does the same through `ssh 00b5e2`,
 # where the registry password stays.
 #
 #   push-image.sh [options] [repository folder]

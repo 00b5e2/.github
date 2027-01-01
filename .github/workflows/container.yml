@@ -6,11 +6,14 @@
 # person runs it: nothing here can write there. The work is scripts/push-image.sh, which
 # does the same by hand.
 #
-# Call it from a repo, after the checks, on pushes to main:
+# Call it from image.yml of a repo, that somebody starts when the image is going to be
+# published. image-origin.sh of 00b5e2/infra trusts that file by its name and only in main, so
+# it takes no text, branch or commit from who starts it:
+#   on:
+#     workflow_dispatch:
 #   jobs:
 #     image:
-#       if: github.event_name == 'push'
-#       needs: ci
+#       if: github.ref == 'refs/heads/main'
 #       uses: 00b5e2/.github/.github/workflows/container.yml@main
 #       secrets: inherit
 #
