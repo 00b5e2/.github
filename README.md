@@ -29,8 +29,9 @@ A repo calls them like this:
 ```yaml
 name: ci
 on:
+  workflow_dispatch:
   pull_request:
-    paths-ignore: ["*.md", "renovate.json"]
+    types: [opened, synchronize, reopened, labeled]
   push:
     branches: [main]
     paths-ignore: ["*.md", "renovate.json", ".github/**"]
@@ -38,11 +39,12 @@ permissions:
   contents: read
   packages: read
 concurrency:
-  group: ci-${{ github.ref }}
+  # Another label starts a run that does nothing: it must not cancel one that works.
+  group: "ci-${{ github.ref }}${{ github.event.action == 'labeled' && github.event.label.name != 'ci: github' && '-label' || '' }}"
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   ci:
-    if: github.event_name == 'pull_request'
+    if: github.event_name != 'push'
     uses: 00b5e2/.github/.github/workflows/node.yml@main
     with:
       browser: true
@@ -53,6 +55,16 @@ jobs:
 ```
 
 Minutes are limited, so main does not repeat the checks of its pull request, and browser tests share the job, the install and the build with the rest.
+
+### Pull requests are checked here only when asked
+
+What decides a merge is `ci-local`, that a laptop publishes on the commit. The checks of a pull request repeat it, and they were more than nine of every ten minutes. So in a private repository they wait to be asked; the images of main and the labs of engine and infra keep the minutes.
+
+- **To ask for them:** put the label `ci: github` on the pull request. From then on each push to it is checked. Or by hand, on any branch: `gh workflow run ci.yml -R 00b5e2/<repo> --ref <branch>`.
+- **A job that is not asked for is skipped, and GitHub counts that as passed.** So a required check never waits for ever. It is done with `if:` on the job; do not do it with `paths-ignore` or `types`, because a workflow that does not start leaves a required check waiting. And do not read a skipped check as a proof: look at `ci-local`.
+- **To put it back:** delete the `if:` of the jobs in `go.yml`, `node.yml`, `lint.yml` and `container.yml`, and in the `ci.yml` of each repository leave `if: github.event_name != 'push'` in its own jobs. The first part alone brings back most of it, in every repository at once.
+
+Bots open their pull requests once a week (`renovate-config.json`).
 
 ## On a laptop
 

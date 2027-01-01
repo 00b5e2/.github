@@ -33,6 +33,13 @@ permissions:
 
 jobs:
   build:
+    # In a private repository a pull request is checked here only with the label "ci: github":
+    # minutes are few, and ci-local.sh does the same on a laptop. A job that is skipped counts
+    # as passed, so no required check waits for it. The README says how to put it back.
+    if: >-
+      github.event_name != 'pull_request' || !github.event.repository.private ||
+      (contains(github.event.pull_request.labels.*.name, 'ci: github') &&
+      (github.event.action != 'labeled' || github.event.label.name == 'ci: github'))
     runs-on: ubuntu-latest
     timeout-minutes: 20
     defaults:

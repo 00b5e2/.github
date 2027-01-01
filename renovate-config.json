@@ -6,8 +6,10 @@
     ":semanticCommits",
     ":semanticCommitTypeAll(chore)",
     "helpers:pinGitHubActionDigests",
-    ":dependencyDashboard"
+    ":dependencyDashboard",
+    "schedule:weekly"
   ],
+  "updateNotScheduled": false,
   "labels": [
     "type: chore",
     "size: S"
