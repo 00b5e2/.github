@@ -34,7 +34,6 @@ API = "api"
 MIN_REASON = 12
 # {operation: {surface: issue}}. Nothing is added here: a new gap is built, or has a reason.
 MISSING = {
-    "updateService": {"Console": "00b5e2/dash#136"},
     "createUpload": {"Console": "00b5e2/dash#137"},
 }
 
