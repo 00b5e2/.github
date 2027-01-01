@@ -29,7 +29,7 @@ jobs:
       (contains(github.event.pull_request.labels.*.name, 'ci: github') &&
       (github.event.action != 'labeled' || github.event.label.name == 'ci: github'))
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30 # more than the limit of go test in ci.sh, so that it is go who says what hangs
     defaults:
       run:
         working-directory: ${{ inputs.working-directory }}
