@@ -40,7 +40,7 @@ permissions:
   packages: read
 concurrency:
   # Another label starts a run that does nothing: it must not cancel one that works.
-  group: ci-${{ github.ref }}${{ github.event.action == 'labeled' && github.event.label.name != 'ci: github' && '-label' || '' }}
+  group: "ci-${{ github.ref }}${{ github.event.action == 'labeled' && github.event.label.name != 'ci: github' && '-label' || '' }}"
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   ci:
